@@ -105,6 +105,27 @@ label.btn{display:inline-block;cursor:pointer}
 a.winery{text-decoration:none;align-self:flex-start}
 a.winery:hover{text-decoration:underline}
 .notify{display:flex;align-items:center;gap:6px;font-size:.88rem;color:var(--muted);cursor:pointer}
+/* Reactions and replies under each review */
+.reviews{gap:12px}
+.rev-block{display:flex;flex-direction:column;gap:6px}
+.reacts{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.react{display:inline-flex;align-items:center;gap:3px;min-height:30px;padding:2px 6px;border-radius:999px;border:1px solid transparent;background:transparent;font-size:.95rem;line-height:1;-webkit-touch-callout:none;user-select:none;touch-action:manipulation}
+.react .e{opacity:.45;filter:grayscale(.6)}
+.react.has{border-color:var(--line);background:var(--bg)}
+.react.has .e,.react:hover .e{opacity:1;filter:none}
+.react .n{font-size:.8rem;font-weight:600;font-variant-numeric:tabular-nums;color:var(--muted)}
+.react[aria-pressed="true"]{border-color:var(--garnet);background:var(--garnet-soft)}
+.react[aria-pressed="true"] .n{color:var(--garnet)}
+.reacts .linkish{margin-left:4px}
+.replies{display:flex;flex-direction:column;gap:6px;margin-left:12px;padding-left:12px;border-left:2px solid var(--line)}
+.reply{font-size:.9rem;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.reply b{font-weight:600}
+.reply .when{font-size:.78rem;color:var(--muted)}
+.reply .text{flex-basis:100%;white-space:pre-line;overflow-wrap:anywhere}
+.reply-acts{display:flex;gap:10px}
+.linkish.danger{color:var(--no)}
+.reply-form{display:flex;flex-direction:column;gap:6px}
+.reply-form textarea{min-height:56px}
 </style>
 </head>
 <body>
@@ -148,7 +169,7 @@ a.winery:hover{text-decoration:underline}
   <div id="app" hidden style="display:flex;flex-direction:column;gap:20px">
     <div class="topbar">
       <p class="who-note" id="who" style="margin:0"></p>
-      <label class="notify" id="notify-wrap" hidden><input type="checkbox" id="notify"> Email me about new reviews</label>
+      <label class="notify" id="notify-wrap" hidden><input type="checkbox" id="notify"> Email me about new reviews and replies</label>
       <span class="actions" style="gap:14px"><button class="linkish" type="button" id="theme-toggle"></button>
       <button class="linkish" type="button" id="signout">Sign out</button></span>
     </div>
@@ -202,7 +223,7 @@ a.winery:hover{text-decoration:underline}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="config.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="config.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

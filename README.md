@@ -15,6 +15,7 @@ A small private website where the crew from the November 2026 South Australia wi
 - `setup-longer-notes.sql`: raises the tasting-note limit from 400 to 2,000 characters.
 - `setup-notify.sql` + `supabase/functions/notify-review/`: emails the crew (only the crew) when someone posts a new review, through Gmail. Needs the Edge Function deployed and the secrets `GMAIL_USER` and `GMAIL_APP_PASSWORD`. Members can untick "Email me about new reviews". Also run `setup-email-grants.sql` so the function can read the crew list.
 - `setup-admin.sql`: makes Jonny an admin who can edit any bottle, review or photo. To make someone else an admin: `update crew set is_admin = true where name = 'Name';`
+- `setup-comments.sql`: adds emoji reactions (🍷 👍 😂 🤔 🔥 😬) and short replies (up to 500 characters) under each review. Replies are emailed to the review's author and anyone else in that thread, through the same `notify-review` function: after running this file, redeploy it (Supabase > Edge Functions > notify-review, or `supabase functions deploy notify-review`). Until this file is run, the site simply doesn't show reactions or replies.
 - `setup-join.sql`: run once after `setup.sql` to turn on sign-up by join link. It prints the secret join code.
 
 ## Adding someone

@@ -17,6 +17,9 @@ const WINERY_SITES = {
   "Pike & Joyce": "https://pikeandjoyce.com.au/"
 };
 const BUY = { yes: "Buy more", maybe: "Maybe", no: "Don't bother" };
+// Emoji reactions on reviews (must match the list in setup-comments.sql).
+const EMOJIS = ["🍷", "👍", "😂", "🤔", "🔥", "😬"];
+const REPLY_MAX = 500;
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -32,6 +35,9 @@ try {
 
 let myId = null, photoUrls = {}, isAdmin = false, editingWine = null;
 let sb = null, me = null, wines = [], reviews = [], openRate = null, confirmDel = null;
+// Reactions and replies (on once setup-comments.sql has been run).
+let reactions = [], replies = [], social = false;
+let replyOpen = null, replyDrafts = {}, confirmReplyDel = null;
 
 /* ---------- light / dark ---------- */
 function isDark() {
@@ -159,19 +165,24 @@ $("notify").onchange = async () => {
   const want = $("notify").checked;
   const { error } = await withTimeout(sb.rpc("set_my_notify", { on_off: want }));
   if (error) { $("notify").checked = !want; flash("Couldn't change your email setting. Try again.", true); }
-  else flash(want ? "You'll get an email when someone posts a review." : "No more review emails for you.");
+  else flash(want ? "You'll get an email when someone posts a review or replies to yours." : "No more review or reply emails for you.");
 };
 const signOut = async () => { await sb.auth.signOut(); routing = null; route(null); };
 $("signout").onclick = signOut; $("denied-out").onclick = signOut;
 
 /* ---------- data ---------- */
 async function load() {
-  const [w, r] = await Promise.all([
+  const [w, r, re, rp] = await Promise.all([
     sb.from("wines").select("*"),
-    sb.from("reviews").select("*")
+    sb.from("reviews").select("*"),
+    sb.from("reactions").select("*"),
+    sb.from("replies").select("*").order("created_at")
   ]);
   if (w.error || r.error) { flash("Couldn't load the reviews. Reload the page to try again.", true); return; }
   wines = w.data; reviews = r.data; flash("");
+  // Reactions and replies stay hidden until setup-comments.sql has been run.
+  social = !re.error && !rp.error;
+  reactions = social ? re.data : []; replies = social ? rp.data : [];
   await signPhotos();
   render();
 }
@@ -207,6 +218,7 @@ function photoEl(path, cls, alt) {
   a.append(img); return a;
 }
 
+// Refresh when coming back to the tab (reply drafts are kept in replyDrafts).
 document.addEventListener("visibilitychange", () => { if (!document.hidden && me) load(); });
 
 function statsFor(id) {
@@ -278,6 +290,7 @@ function render() {
     if (s.rs.length) {
       const rv = el("div", "reviews");
       s.rs.slice().sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)).forEach(r => {
+        const block = el("div", "rev-block");
         const p = el("div", "rev");
         const th = photoEl(r.photo_path, "thumb", r.reviewer + "'s photo");
         if (th) p.append(th);
@@ -291,7 +304,9 @@ function render() {
           ed.onclick = () => { openRate = openRate === key ? null : key; render(); };
           p.append(ed);
         }
-        rv.append(p);
+        block.append(p);
+        if (social) block.append(...socialFor(w, r));
+        rv.append(block);
       });
       body.append(rv);
     }
@@ -335,6 +350,169 @@ function render() {
     card.append(body);
     list.append(card);
   });
+}
+
+/* ---------- reactions and replies ---------- */
+const revKey = r => r.wine_id + "|" + r.reviewer;
+const sameReview = (x, r) => x.wine_id === r.wine_id && x.reviewer === r.reviewer;
+const names = list => list.length <= 2 ? list.join(" and ") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
+
+function ago(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  if (s < 86400 * 7) return Math.floor(s / 86400) + "d ago";
+  return new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+}
+
+// The emoji row, the replies and the reply box under one review.
+function socialFor(w, r) {
+  const key = revKey(r);
+  const out = [];
+  const row = el("div", "reacts");
+  EMOJIS.forEach(e => {
+    const who = reactions.filter(x => sameReview(x, r) && x.emoji === e).map(x => x.reactor);
+    const mine = who.includes(me);
+    const b = el("button", "react" + (who.length ? " has" : ""));
+    b.type = "button";
+    b.append(el("span", "e", e));
+    if (who.length) b.append(el("span", "n", String(who.length)));
+    b.setAttribute("aria-pressed", String(mine));
+    const whoText = who.length ? e + " from " + names(who) : "";
+    b.title = whoText || "React with " + e;
+    b.setAttribute("aria-label", (mine ? "Remove your " : "React with ") + e + (who.length ? ". " + whoText : ""));
+    // Long-press (phones) shows who reacted instead of toggling.
+    let timer = null, held = false;
+    b.onpointerdown = () => { held = false; clearTimeout(timer); timer = setTimeout(() => { held = true; if (whoText) flash(whoText); }, 500); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(timer);
+    b.oncontextmenu = ev => ev.preventDefault();
+    b.onclick = () => { if (held) { held = false; return; } toggleReaction(r, e, mine); };
+    row.append(b);
+  });
+  const thread = replies.filter(x => sameReview(x, r));
+  const editingNew = replyOpen && replyOpen.key === key && !replyOpen.id;
+  if (!editingNew) {
+    const rb = el("button", "linkish", "Reply"); rb.type = "button";
+    rb.setAttribute("aria-label", "Reply to " + r.reviewer + "'s review");
+    rb.onclick = () => { replyOpen = { key, id: null }; render(); focusReply(key); };
+    row.append(rb);
+  }
+  out.push(row);
+
+  if (thread.length || editingNew) {
+    const list = el("div", "replies");
+    thread.forEach(rp => {
+      if (replyOpen && replyOpen.id === rp.id) { list.append(replyForm(r, rp)); return; }
+      const item = el("div", "reply");
+      item.append(el("b", null, rp.author));
+      item.append(el("span", "when", ago(rp.created_at) + (new Date(rp.updated_at) - new Date(rp.created_at) > 60000 ? " · edited" : "")));
+      item.append(el("span", "text", rp.body));
+      const acts = el("span", "reply-acts");
+      if (confirmReplyDel === rp.id) {
+        const yes = el("button", "linkish danger", "Yes, delete"); yes.type = "button"; yes.onclick = () => deleteReply(rp);
+        const no = el("button", "linkish", "Keep"); no.type = "button"; no.onclick = () => { confirmReplyDel = null; render(); };
+        acts.append(yes, no);
+      } else {
+        if (rp.author === me) {
+          const ed = el("button", "linkish", "Edit"); ed.type = "button";
+          ed.onclick = () => { replyOpen = { key, id: rp.id }; render(); focusReply(key); };
+          acts.append(ed);
+        }
+        if (rp.author === me || isAdmin) {
+          const d = el("button", "linkish", "Delete"); d.type = "button";
+          d.setAttribute("aria-label", "Delete " + rp.author + "'s reply");
+          d.onclick = () => { confirmReplyDel = rp.id; render(); };
+          acts.append(d);
+        }
+      }
+      if (acts.childNodes.length) item.append(acts);
+      list.append(item);
+    });
+    if (editingNew) list.append(replyForm(r, null));
+    out.push(list);
+  }
+  return out;
+}
+
+function focusReply(key) {
+  const t = document.querySelector('textarea[data-reply="' + CSS.escape(key) + '"]');
+  if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+}
+
+function replyForm(r, existing) {
+  const key = revKey(r);
+  const draftKey = existing ? existing.id : key;
+  const f = el("div", "reply-form");
+  const ta = el("textarea"); ta.maxLength = REPLY_MAX; ta.rows = 2; ta.dataset.reply = key;
+  ta.setAttribute("aria-label", existing ? "Edit your reply" : "Reply to " + r.reviewer);
+  ta.placeholder = existing ? "" : "Reply to " + r.reviewer + "…";
+  ta.value = replyDrafts[draftKey] != null ? replyDrafts[draftKey] : existing ? existing.body : "";
+  const count = el("span", "status");
+  const paint = () => { const left = REPLY_MAX - ta.value.length; count.textContent = left <= 100 ? left + " left" : ""; };
+  ta.oninput = () => { replyDrafts[draftKey] = ta.value; paint(); };
+  paint();
+  const row = el("div", "actions");
+  const save = el("button", "btn small", existing ? "Save" : "Post reply"); save.type = "button";
+  const cancel = el("button", "linkish", "Cancel"); cancel.type = "button";
+  const st = el("span", "status");
+  cancel.onclick = () => { delete replyDrafts[draftKey]; replyOpen = null; render(); };
+  save.onclick = () => saveReply(r, existing, ta.value, save, st, draftKey);
+  ta.onkeydown = ev => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) save.click(); };
+  row.append(save, cancel, count, st);
+  f.append(ta, row);
+  return f;
+}
+
+async function saveReply(r, existing, text, btn, st, draftKey) {
+  const body = text.trim();
+  if (!body) { st.className = "status err"; st.textContent = "Write something first."; return; }
+  btn.disabled = true; st.className = "status"; st.textContent = "Saving…";
+  const now = new Date().toISOString();
+  const res = existing
+    ? await withTimeout(sb.from("replies").update({ body, updated_at: now }).eq("id", existing.id).select("id"))
+    : await withTimeout(sb.from("replies").insert({ wine_id: r.wine_id, reviewer: r.reviewer, author: me, body }).select("id"));
+  if (res.error || !res.data || !res.data.length) {
+    btn.disabled = false; st.className = "status err";
+    st.textContent = res.error && res.error.message === "timeout" ? "That's taking too long. Check your connection and try again." : "Couldn't save your reply. Try again.";
+    return;
+  }
+  delete replyDrafts[draftKey]; replyOpen = null;
+  await load();
+  if (existing) { flash("Reply updated."); return; }
+  // Email the reviewer (and anyone else in the thread). Only ever sent once per reply.
+  flash("Reply posted. Letting them know…");
+  const n = await withTimeout(sb.functions.invoke("notify-review", { body: { reply_id: res.data[0].id } }), 30000)
+    .catch(e => ({ error: e }));
+  if (n.error) {
+    let why = n.error.message || String(n.error);
+    try { const b = await n.error.context.json(); if (b && b.error) why = b.error; } catch (_) {}
+    console.warn("Reply email not sent:", why);
+    flash("Reply posted, but the email didn't send (" + why + ").", true);
+  } else if (n.data && n.data.sent) flash("Reply posted and emailed to " + n.data.sent + (n.data.sent === 1 ? " person." : " people."));
+  else flash("Reply posted.");
+}
+
+async function deleteReply(rp) {
+  confirmReplyDel = null;
+  const { data, error } = await withTimeout(sb.from("replies").delete().eq("id", rp.id).select("id"));
+  if (error || !data || !data.length) flash("Couldn't delete that reply. Try again.", true);
+  await load();
+}
+
+// Show the change straight away, then save it; undo it if the save fails.
+async function toggleReaction(r, emoji, mine) {
+  const match = x => sameReview(x, r) && x.emoji === emoji && x.reactor === me;
+  if (mine) reactions = reactions.filter(x => !match(x));
+  else reactions.push({ wine_id: r.wine_id, reviewer: r.reviewer, reactor: me, emoji });
+  render();
+  const { error } = mine
+    ? await withTimeout(sb.from("reactions").delete().match({ wine_id: r.wine_id, reviewer: r.reviewer, reactor: me, emoji }))
+    : await withTimeout(sb.from("reactions").insert({ wine_id: r.wine_id, reviewer: r.reviewer, reactor: me, emoji }));
+  if (error && !/duplicate/i.test(error.message)) {
+    flash("Couldn't save your reaction. Try again.", true);
+    await load();
+  }
 }
 
 function rateForm(w, mine, who) {
