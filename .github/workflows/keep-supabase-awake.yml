@@ -27,10 +27,11 @@ jobs:
         run: |
           url=$(grep -o 'https://[a-z0-9]*\.supabase\.co' config.js | head -1)
           key=$(grep -o 'sb_publishable_[A-Za-z0-9_-]*' config.js | head -1)
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+          code=$(curl -s -o body.txt -w '%{http_code}' --max-time 30 \
             "$url/rest/v1/wines?select=id&limit=1" -H "apikey: $key")
-          echo "Winery Survivors Cellar answered with HTTP $code"
-          if [ "$code" -lt 200 ] || [ "$code" -ge 500 ]; then
+          echo "Winery Survivors Cellar answered with HTTP $code: $(head -c 200 body.txt)"
+          # A "permission denied" answer still means the database ran the request.
+          if [ "$code" -lt 200 ] || [ "$code" -ge 500 ] || grep -qi "invalid api key" body.txt; then
             echo "::error::Winery Survivors Cellar database did not answer. It may be paused: open the Supabase dashboard and resume it."
             exit 1
           fi
@@ -43,10 +44,11 @@ jobs:
             echo "::warning::Skipped Director's Lounge: add its publishable key as the repository secret DIRECTORS_LOUNGE_KEY."
             exit 0
           fi
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+          code=$(curl -s -o body.txt -w '%{http_code}' --max-time 30 \
             "https://cvwqyalhozfachalrpve.supabase.co/rest/v1/settings?select=*&limit=1" -H "apikey: $KEY")
-          echo "Director's Lounge answered with HTTP $code"
-          if [ "$code" -lt 200 ] || [ "$code" -ge 500 ]; then
+          echo "Director's Lounge answered with HTTP $code: $(head -c 200 body.txt)"
+          # A "permission denied" answer still means the database ran the request.
+          if [ "$code" -lt 200 ] || [ "$code" -ge 500 ] || grep -qi "invalid api key" body.txt; then
             echo "::error::Director's Lounge database did not answer. It may be paused: open the Supabase dashboard and resume it."
             exit 1
           fi
