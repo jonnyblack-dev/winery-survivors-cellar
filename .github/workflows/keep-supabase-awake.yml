@@ -1,16 +1,14 @@
 name: Keep Supabase awake
 
-# Free Supabase projects pause after about 7 days with no use.
-# This makes one small read from each database every Monday and Thursday
-# morning (Brisbane time), so neither project goes quiet long enough to pause.
-#
-# - Winery Survivors Cellar: uses the public URL and key in config.js.
-# - Director's Lounge Punter's Club: needs its publishable key saved as the
-#   repository secret DIRECTORS_LOUNGE_KEY (Settings > Secrets and variables > Actions).
+# Free Supabase projects pause after about 7 days without enough use.
+# Every morning (Brisbane time) this makes one successful read from a small
+# keep_alive table in each project. Run setup-keep-alive.sql once in each
+# project first. Director's Lounge also needs its publishable key saved as the
+# repository secret DIRECTORS_LOUNGE_KEY (Settings > Secrets and variables > Actions).
 
 on:
   schedule:
-    - cron: "17 20 * * 0,3" # Mon and Thu, 6:17 AM Brisbane
+    - cron: "17 20 * * *" # every day, 6:17 AM Brisbane
   workflow_dispatch: # lets you run it by hand from the Actions tab
 
 permissions:
@@ -28,11 +26,10 @@ jobs:
           url=$(grep -o 'https://[a-z0-9]*\.supabase\.co' config.js | head -1)
           key=$(grep -o 'sb_publishable_[A-Za-z0-9_-]*' config.js | head -1)
           code=$(curl -s -o body.txt -w '%{http_code}' --max-time 30 \
-            "$url/rest/v1/wines?select=id&limit=1" -H "apikey: $key")
+            "$url/rest/v1/keep_alive?select=id&limit=1" -H "apikey: $key")
           echo "Winery Survivors Cellar answered with HTTP $code: $(head -c 200 body.txt)"
-          # A "permission denied" answer still means the database ran the request.
-          if [ "$code" -lt 200 ] || [ "$code" -ge 500 ] || grep -qi "invalid api key" body.txt; then
-            echo "::error::Winery Survivors Cellar database did not answer. It may be paused: open the Supabase dashboard and resume it."
+          if [ "$code" != "200" ]; then
+            echo "::error::Winery Survivors Cellar check-in failed. If the table is missing, run setup-keep-alive.sql in Supabase. If the project is paused, resume it from the dashboard."
             exit 1
           fi
 
@@ -45,11 +42,10 @@ jobs:
             exit 0
           fi
           code=$(curl -s -o body.txt -w '%{http_code}' --max-time 30 \
-            "https://cvwqyalhozfachalrpve.supabase.co/rest/v1/settings?select=*&limit=1" -H "apikey: $KEY")
+            "https://cvwqyalhozfachalrpve.supabase.co/rest/v1/keep_alive?select=id&limit=1" -H "apikey: $KEY")
           echo "Director's Lounge answered with HTTP $code: $(head -c 200 body.txt)"
-          # A "permission denied" answer still means the database ran the request.
-          if [ "$code" -lt 200 ] || [ "$code" -ge 500 ] || grep -qi "invalid api key" body.txt; then
-            echo "::error::Director's Lounge database did not answer. It may be paused: open the Supabase dashboard and resume it."
+          if [ "$code" != "200" ]; then
+            echo "::error::Director's Lounge check-in failed. If the table is missing, run setup-keep-alive.sql in Supabase. If the project is paused, resume it from the dashboard."
             exit 1
           fi
 

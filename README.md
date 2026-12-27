@@ -24,4 +24,4 @@ To stop old links working, change the code (see the bottom of `setup-join.sql`).
 You can also add people by hand: Supabase > Table Editor > `crew` > Insert row.
 
 Note: free Supabase projects pause after a week with no visits. If the site stops loading, open the Supabase dashboard and click Restore.
-The `Keep Supabase awake` workflow (`.github/workflows/keep-supabase-awake.yml`) reads from the database every Monday and Thursday so this shouldn't happen. It also checks in on the Director's Lounge Punter's Club project once its publishable key is saved as the repository secret `DIRECTORS_LOUNGE_KEY`.
+The `Keep Supabase awake` workflow (`.github/workflows/keep-supabase-awake.yml`) reads a small `keep_alive` table every morning so this shouldn't happen. Run `setup-keep-alive.sql` once in each Supabase project to create that table. It also checks in on the Director's Lounge Punter's Club project once its publishable key is saved as the repository secret `DIRECTORS_LOUNGE_KEY`.
