@@ -26,7 +26,7 @@ jobs:
           url=$(grep -o 'https://[a-z0-9]*\.supabase\.co' config.js | head -1)
           key=$(grep -o 'sb_publishable_[A-Za-z0-9_-]*' config.js | head -1)
           code=$(curl -s -o body.txt -w '%{http_code}' --max-time 30 \
-            "$url/rest/v1/keep_alive?select=id&limit=1" -H "apikey: $key")
+            "$url/rest/v1/keep_alive?select=id&limit=1" -H "apikey: $key" || true)
           echo "Winery Survivors Cellar answered with HTTP $code: $(head -c 200 body.txt)"
           if [ "$code" != "200" ]; then
             echo "::error::Winery Survivors Cellar check-in failed. If the table is missing, run setup-keep-alive.sql in Supabase. If the project is paused, resume it from the dashboard."
@@ -42,7 +42,7 @@ jobs:
             exit 0
           fi
           code=$(curl -s -o body.txt -w '%{http_code}' --max-time 30 \
-            "https://cvwqyalhozfachalrpve.supabase.co/rest/v1/keep_alive?select=id&limit=1" -H "apikey: $KEY")
+            "https://cvwqyalhozfachalrpve.supabase.co/rest/v1/keep_alive?select=id&limit=1" -H "apikey: $KEY" || true)
           echo "Director's Lounge answered with HTTP $code: $(head -c 200 body.txt)"
           if [ "$code" != "200" ]; then
             echo "::error::Director's Lounge check-in failed. If the table is missing, run setup-keep-alive.sql in Supabase. If the project is paused, resume it from the dashboard."
